@@ -1,0 +1,5 @@
+torch
+datasets==5.0.0
+huggingface_hub==1.11.0
+numpy
+matplotlib
