@@ -1,11 +1,11 @@
 import torch
 
 def evaluate(
-    model,
-    dataloader,
-    criterion,
-    device,
-):
+    model: torch.nn.Module,
+    dataloader: torch.utils.data.DataLoader,
+    criterion: torch.nn.CrossEntropyLoss,
+    device: torch.device,
+) -> tuple[float, float]:
     model.eval()
 
     total_loss = 0.0

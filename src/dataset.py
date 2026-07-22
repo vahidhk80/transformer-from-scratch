@@ -3,16 +3,13 @@ from torch.utils.data import Dataset, DataLoader
 import torch
 from collections import Counter
 import re
-
+from torch.utils.data.distributed import DistributedSampler
+from src.distributed import DistributedContext
 
 def simple_tokenizer(text):
     text = text.lower()
     text = re.sub(r"[^a-z0-9\s]", "", text)
     return text.split()
-
-
-from collections import Counter
-
 
 def build_vocab(texts, max_vocab_size=20000, min_freq=2):
 
@@ -38,7 +35,6 @@ def build_vocab(texts, max_vocab_size=20000, min_freq=2):
         vocab[word] = len(vocab)
 
     return vocab
-
 
 def encode_text(text, vocab, max_len):
     tokens = simple_tokenizer(text)
@@ -72,7 +68,17 @@ class AGNewsDataset(Dataset):
         }
 
 
-def get_dataloaders(batch_size=32, max_len=64, max_vocab_size=20000):
+def get_dataloaders(
+        batch_size: int, 
+        max_len: int, 
+        max_vocab_size: int,
+        context: DistributedContext,
+) -> tuple[
+    DataLoader,
+    DataLoader,
+    dict[str, int],
+    DistributedSampler | None,
+]:
     dataset = load_dataset("ag_news")
 
     train_texts = dataset["train"]["text"]
@@ -84,12 +90,23 @@ def get_dataloaders(batch_size=32, max_len=64, max_vocab_size=20000):
     vocab = build_vocab(train_texts, max_vocab_size=max_vocab_size)
 
     train_dataset = AGNewsDataset(train_texts, train_labels, vocab, max_len)
+    train_sampler = None
+
+    if context.is_distributed:
+        train_sampler = DistributedSampler(
+            train_dataset,
+            num_replicas=context.world_size,
+            rank=context.rank,
+            shuffle=True,
+            drop_last=False,
+        )
     test_dataset = AGNewsDataset(test_texts, test_labels, vocab, max_len)
 
     train_loader = DataLoader(
         train_dataset,
         batch_size=batch_size,
-        shuffle=True
+        shuffle=train_sampler is None,
+        sampler=train_sampler,
     )
 
     test_loader = DataLoader(
@@ -98,4 +115,4 @@ def get_dataloaders(batch_size=32, max_len=64, max_vocab_size=20000):
         shuffle=False
     )
 
-    return train_loader, test_loader, vocab
+    return train_loader, test_loader, vocab, train_sampler

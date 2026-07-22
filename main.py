@@ -1,5 +1,7 @@
 import torch
 from torch import nn
+from torch import distributed as dist
+from torch.nn.parallel import DistributedDataParallel as DDP
 
 from src.dataset import get_dataloaders
 from src.model import TransformerClassifier
@@ -9,6 +11,12 @@ from src.training_state import (
     EarlyStopping,
     StopReason,
     TrainingState,
+)
+
+from src.distributed import (
+    initialize_distributed,
+    cleanup_distributed,
+    synchronize_training_metrics,
 )
 
 from src.checkpoint import (
@@ -39,132 +47,200 @@ from src.paths import (
 
 
 def main():
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"Using device: {device}")
-
-    train_loader, test_loader, vocab = get_dataloaders(
-        batch_size=BATCH_SIZE,
-        max_len=MAX_LEN,
-        max_vocab_size=VOCAB_SIZE
-    )
-
-    model = TransformerClassifier(
-        vocab_size=len(vocab),
-        d_model=D_MODEL,
-        num_heads=NUM_HEADS,
-        d_ff=D_FF,
-        num_layers=NUM_LAYERS,
-        num_classes=NUM_CLASSES,
-        max_len=MAX_LEN
-    )
-
-    # if torch.cuda.device_count() > 1:
-    #     print(f"Using {torch.cuda.device_count()} GPUs")
-    #     model = nn.DataParallel(model)
-    model = model.to(device)
-
-    criterion = nn.CrossEntropyLoss()
-    optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE)
-    
-    training_state = load_last_checkpoint(
-        model=model,
-        optimizer=optimizer,
-        file_path=LAST_CHECKPOINT_FILE,
-        device=device,
-    )
-
-    if training_state is None:
-        training_state = TrainingState(
-            early_stopping=EarlyStopping(
-                patience=EARLY_STOPPING_PATIENCE,
-            )
-        )
-        print("Starting Training from Scratch")
-    
-    elif training_state.stop_reason == StopReason.EARLY_STOPPING:
-        print("Traininig previously stopped becuase of early stopping.")
-        print("Reset early stopping or change the configuration before continuing.")
-        return
-    
-    elif (
-        training_state.stop_reason == StopReason.MAX_EPOCHS
-        and training_state.epoch >= NUM_EPOCHS
-    ):
-        print(f"Training has already completed {training_state.epoch} epochs.")
-        print("Increase NUM_EPOCHS to continue traininig.")
-        return
     
     try:
-        for epoch in range(training_state.epoch, NUM_EPOCHS):
-            print(f"\nEpoch {epoch + 1}/{NUM_EPOCHS}")
+        context = initialize_distributed()
+        device = context.device
+        if context.is_main_process:
+            print(f"Using device: {device}")
 
-            train_loss, train_acc = train_one_epoch(
-                model, train_loader, criterion, optimizer, device
-            )
-            test_loss, test_acc = evaluate(
-                model, test_loader, criterion, device
-            )
+            if context.is_distributed:
+                print(f"Using {context.world_size} distributed processes.")
 
-            update_result = training_state.update(
-                epoch=epoch + 1,
-                train_loss=train_loss,
-                train_acc=train_acc,
-                test_loss=test_loss,
-                test_acc=test_acc
-            )
-            if update_result.save_best:
-                save_best_model(
-                    model=model, 
-                    file_path=BEST_MODEL_FILE,
+        train_loader, test_loader, vocab, train_sampler = get_dataloaders(
+            batch_size=BATCH_SIZE,
+            max_len=MAX_LEN,
+            max_vocab_size=VOCAB_SIZE,
+            context=context,
+        )
+
+        model = TransformerClassifier(
+            vocab_size=len(vocab),
+            d_model=D_MODEL,
+            num_heads=NUM_HEADS,
+            d_ff=D_FF,
+            num_layers=NUM_LAYERS,
+            num_classes=NUM_CLASSES,
+            max_len=MAX_LEN
+        ).to(device)
+
+        criterion = nn.CrossEntropyLoss()
+        optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE)
+
+        training_state = load_last_checkpoint(
+            model=model,
+            optimizer=optimizer,
+            file_path=LAST_CHECKPOINT_FILE,
+            device=device,
+        )
+
+        if training_state is None:
+            training_state = TrainingState(
+                early_stopping=EarlyStopping(
+                    patience=EARLY_STOPPING_PATIENCE,
                 )
-                print("Best Model Updated")
-
-            save_last_checkpoint(
-                model=model,
-                optimizer=optimizer,
-                training_state=training_state,
-                file_path=LAST_CHECKPOINT_FILE,
             )
+            if context.is_main_process:
+                print("Starting Training from Scratch")
+        
+        elif training_state.stop_reason == StopReason.EARLY_STOPPING:
+            if context.is_main_process:
+                print("Traininig previously stopped becuase of early stopping.")
+                print("Reset early stopping or change the configuration before continuing.")
+            return
+        
+        elif (
+            training_state.stop_reason == StopReason.MAX_EPOCHS
+            and training_state.epoch >= NUM_EPOCHS
+        ):
+            if context.is_main_process:
+                print(f"Training has already completed {training_state.epoch} epochs.")
+                print("Increase NUM_EPOCHS to continue traininig.")
+            return
+        
+        if context.is_distributed:
+            model = DDP(
+                model,
+                device_ids=[context.local_rank],
+            )
+            model_for_checkpoint = model.module
+        else:
+            model_for_checkpoint = model
+    
+        for epoch in range(training_state.epoch, NUM_EPOCHS):
+
+            if context.is_main_process:
+                print(f"\nEpoch {epoch + 1}/{NUM_EPOCHS}")
+
+
+            if train_sampler is not None:
+                train_sampler.set_epoch(epoch)
+
+            total_loss, correct, total = train_one_epoch(
+                model=model, 
+                dataloader=train_loader, 
+                criterion=criterion, 
+                optimizer=optimizer, 
+                device=device,
+            )
+
+            train_loss, train_acc = synchronize_training_metrics(
+                total_loss=total_loss,
+                correct=correct,
+                total=total,
+                context=context,
+            )
+
+            should_stop = False
+
+            if context.is_main_process:
+                test_loss, test_acc = evaluate(
+                    model=model_for_checkpoint, 
+                    dataloader=test_loader, 
+                    criterion=criterion, 
+                    device=device,
+                )
+
+                update_result = training_state.update(
+                    epoch=epoch + 1,
+                    train_loss=train_loss,
+                    train_acc=train_acc,
+                    test_loss=test_loss,
+                    test_acc=test_acc
+                )
+
+                if update_result.save_best:
+                    save_best_model(
+                        model=model_for_checkpoint, 
+                        file_path=BEST_MODEL_FILE,
+                    )
+                    print("Best Model Updated")
+
+                save_last_checkpoint(
+                    model=model_for_checkpoint,
+                    optimizer=optimizer,
+                    training_state=training_state,
+                    file_path=LAST_CHECKPOINT_FILE,
+                )
             
-            training_state.history.save_csv(
-                HISTORY_FILE
+                training_state.history.save_csv(
+                    HISTORY_FILE
+                )
+                
+                print(
+                    f"Train Loss: {train_loss:.4f} | "
+                    f"Train Acc: {train_acc:.4f} | "
+                    f"Test Loss: {test_loss:.4f} | "
+                    f"Test Acc: {test_acc:.4f}"
+                )
+
+                should_stop = update_result.should_stop
+
+                if should_stop:
+                    print("Early stopping triggered.")
+
+            stop_tensor = torch.tensor(
+                [int(should_stop)],
+                device=device,
             )
 
-            print(
-                f"Train Loss: {train_loss:.4f} | "
-                f"Train Acc: {train_acc:.4f} | "
-                f"Test Loss: {test_loss:.4f} | "
-                f"Test Acc: {test_acc:.4f}"
-            )
-            if update_result.should_stop:
-                print("Early stopping triggered.")
+            if context.is_distributed:
+                dist.broadcast(
+                    stop_tensor,
+                    src=0,
+                )
+
+            should_stop = bool(stop_tensor.item())
+
+            if should_stop:
                 break
 
         else:
-            training_state.mark_max_epochs_reached()
+            
+            if context.is_main_process:
+                training_state.mark_max_epochs_reached()
 
-            save_last_checkpoint(
-                model=model,
-                optimizer=optimizer,
-                training_state=training_state,
-                file_path=LAST_CHECKPOINT_FILE,
-            )
+                save_last_checkpoint(
+                    model=model_for_checkpoint,
+                    optimizer=optimizer,
+                    training_state=training_state,
+                    file_path=LAST_CHECKPOINT_FILE,
+                )
+
     except KeyboardInterrupt:
-        print("\nTraining interupted by user.")
 
-        training_state.mark_interrupted()
+        if (
+            "context" in locals()
+            and "training_state" in locals()
+            and "model_for_checkpoint" in locals()
+            and "optimizer" in locals()
+        ):
+            training_state.mark_interrupted()
+            if context.is_main_process:
+                print("\nTraining interupted by user.")
+                save_last_checkpoint(
+                    model=model_for_checkpoint,
+                    optimizer=optimizer,
+                    training_state=training_state,
+                    file_path=LAST_CHECKPOINT_FILE,
+                )
 
-        save_last_checkpoint(
-            model=model,
-            optimizer=optimizer,
-            training_state=training_state,
-            file_path=LAST_CHECKPOINT_FILE,
-        )
+                training_state.history.save_csv(HISTORY_FILE)
 
-        training_state.history.save_csv(HISTORY_FILE)
-
-        print("Interupted training state saved.")
+                print("Interupted training state saved.")
             
-            
+    finally:
+        cleanup_distributed()
+          
 if __name__ == "__main__":
     main()

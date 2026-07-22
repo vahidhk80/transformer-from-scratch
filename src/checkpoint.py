@@ -1,16 +1,20 @@
 import torch
 from src.training_state import TrainingState
+from pathlib import Path
 
-def save_best_model(model, file_path):
+def save_best_model(
+        model: torch.nn.Module, 
+        file_path: Path
+        ) -> None:
     file_path.parent.mkdir(parents=True, exist_ok=True)
     torch.save(model.state_dict(), file_path)
 
 def save_last_checkpoint(
-    model,
-    optimizer,
-    training_state,
-    file_path,
-):
+    model: torch.nn.Module,
+    optimizer: torch.optim.Optimizer,
+    training_state: TrainingState,
+    file_path: Path,
+) -> None:
     file_path.parent.mkdir(parents=True, exist_ok=True)
 
     checkpoint = {
@@ -22,11 +26,11 @@ def save_last_checkpoint(
     torch.save(checkpoint, file_path)
 
 def load_last_checkpoint(
-        model, 
-        optimizer, 
-        file_path, 
-        device,
-):
+        model: torch.nn.Module, 
+        optimizer: torch.optim.Optimizer, 
+        file_path: Path, 
+        device: torch.device,
+) -> TrainingState | None:
     
     if not file_path.exists():
         print("No checkpoint found. Starting training from scratch.")
