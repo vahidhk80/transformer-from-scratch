@@ -19,7 +19,7 @@ echo "Starting training with ${GPU_COUNT} GPU(s)..."
 if [ "$GPU_COUNT" -gt 1 ]; then
     torchrun \
         --standalone \
-        --nproc_per_node="$GPU-COUNT" \
+        --nproc_per_node="$GPU_COUNT" \
         main.py
 else
     python main.py
