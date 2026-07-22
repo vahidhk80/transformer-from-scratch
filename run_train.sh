@@ -25,13 +25,20 @@ else
     python main.py
 fi
 
+echo "Files available before archiving:"
+find /kaggle/working -maxdepth 4 -type f -print
+
 echo "Creating training artifact archive..."
 
-tar -czf /kaggle/working/training_artifacts.tar.gz \
+if tar -czf /kaggle/working/training_artifacts.tar.gz \
     -C /kaggle/working \
     checkpoints \
     outputs
-
-echo "Training artifacts archived successfully."
-echo "Artifacts saved to:"
-echo "/kaggle/working/training_artifacts.tar.gz"
+then 
+    echo "Training artifacts archived successfully."
+    echo "Artifacts saved to:"
+    echo "/kaggle/working/training_artifacts.tar.gz"
+else
+    echo "Failes to creatre training artifacts archive."
+    exit 1
+fi
