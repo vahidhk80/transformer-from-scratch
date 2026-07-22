@@ -24,3 +24,14 @@ if [ "$GPU_COUNT" -gt 1 ]; then
 else
     python main.py
 fi
+
+echo "Creating training artifact archive..."
+
+tar -czf /kaggle/working/training_artifacts.tar.gz \
+    -C /kaggle/working \
+    checkpoints \
+    outputs
+
+echo "Training artifacts archived successfully."
+echo "Artifacts saved to:"
+echo "/kaggle/working/training_artifacts.tar.gz"

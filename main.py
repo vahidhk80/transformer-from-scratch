@@ -120,7 +120,10 @@ def main():
         for epoch in range(training_state.epoch, NUM_EPOCHS):
 
             if context.is_main_process:
-                print(f"\nEpoch {epoch + 1}/{NUM_EPOCHS}")
+                print(
+                    f"\nEpoch {epoch + 1}/{NUM_EPOCHS}",
+                    flush=True,
+                    )
 
 
             if train_sampler is not None:
@@ -181,13 +184,17 @@ def main():
                     f"Train Loss: {train_loss:.4f} | "
                     f"Train Acc: {train_acc:.4f} | "
                     f"Test Loss: {test_loss:.4f} | "
-                    f"Test Acc: {test_acc:.4f}"
+                    f"Test Acc: {test_acc:.4f}",
+                    flush=True,
                 )
 
                 should_stop = update_result.should_stop
 
                 if should_stop:
-                    print("Early stopping triggered.")
+                    print(
+                        "Early stopping triggered.",
+                        flush=True,
+                    )
 
             stop_tensor = torch.tensor(
                 [int(should_stop)],
@@ -215,6 +222,11 @@ def main():
                     optimizer=optimizer,
                     training_state=training_state,
                     file_path=LAST_CHECKPOINT_FILE,
+                )
+
+                print(
+                    "\nTrining completed: maximum number of epochs reached.",
+                    flush=True,
                 )
 
     except KeyboardInterrupt:

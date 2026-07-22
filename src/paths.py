@@ -1,10 +1,14 @@
 from pathlib import Path
+import os
 
 # ==========================================================
 # Project Root
 # ==========================================================
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if os.path.exists("/kaggle/worlking"):
+    PROJECT_ROOT = Path("kaggle/working")
+else:
+    PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # ==========================================================
 # Data
