@@ -5,7 +5,7 @@ import os
 # Project Root
 # ==========================================================
 
-if os.path.exists("/kaggle/worlking"):
+if os.path.exists("/kaggle/working"):
     PROJECT_ROOT = Path("kaggle/working")
 else:
     PROJECT_ROOT = Path(__file__).resolve().parent.parent

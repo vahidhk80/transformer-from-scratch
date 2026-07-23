@@ -55,6 +55,8 @@ D_FF = 2048
 #   3 -> Sci/Tech
 NUM_CLASSES = 4
 
+# Droupout setting 
+DROPOUT = 0.1
 
 # ==========================================================
 # Training Configuration

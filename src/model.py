@@ -71,7 +71,9 @@ class MultiHeadAttention(nn.Module):
     def __init__(self, d_model, num_heads):
         super().__init__()
 
-        assert d_model % num_heads == 0
+        assert d_model % num_heads == 0, (
+            "d_model must be devisible by num_heads."
+        )
 
         self.d_model = d_model
         self.num_heads = num_heads
@@ -150,7 +152,13 @@ class FeedForward(nn.Module):
 
 class EncoderLayer(nn.Module):
 
-    def __init__(self, d_model, num_heads, d_ff):
+    def __init__(
+            self, 
+            d_model, 
+            num_heads, 
+            d_ff,
+            dropout,
+    ):
         super().__init__()
 
         self.attention = MultiHeadAttention(d_model, num_heads)
@@ -161,38 +169,47 @@ class EncoderLayer(nn.Module):
 
         self.norm2 = nn.LayerNorm(d_model)
 
+        self.dropout1 = nn.Dropout(dropout)
+        self.dropout2 = nn.Dropout(dropout)
+
     def forward(self, x):
 
         # Multi-Head Attention
         attn_output = self.attention(x)
 
         # Residual Connection + Layer Normalization 
-        x = x + attn_output
-        x = self.norm1(x)
+        x = self.norm1(
+            x + self.dropout1(attn_output)
+        )
 
         # Feed Forward
         ffn_output = self.ffn(x)
 
         # Residual Connection + Layer Normalization
-        x = x + ffn_output
-        x = self.norm2(x)
+        x = self.norm2(
+            x + self.dropout2(ffn_output)
+        )
 
         return x
     
 class Encoder(nn.Module):
 
-    def __init__(self,
-                 num_layers,
-                 d_model,
-                 num_heads,
-                 d_ff):
+    def __init__(
+        self,
+        num_layers,
+        d_model,
+        num_heads,
+        d_ff,
+        dropout,
+    ):
         super().__init__()
 
         self.layers = nn.ModuleList([
             EncoderLayer(
                 d_model,
                 num_heads,
-                d_ff
+                d_ff,
+                dropout,
             )
             for _ in range(num_layers)
         ])
@@ -214,7 +231,8 @@ class TransformerClassifier(nn.Module):
         num_heads,
         num_layers,
         d_ff,
-        num_classes
+        num_classes,
+        dropout=0.1,
     ):
         super().__init__()
 
@@ -232,7 +250,8 @@ class TransformerClassifier(nn.Module):
             num_layers,
             d_model,
             num_heads,
-            d_ff
+            d_ff,
+            dropout,
         )
 
         self.classifier = nn.Linear(
@@ -240,11 +259,15 @@ class TransformerClassifier(nn.Module):
             num_classes
         )
 
+        self.embedding_dropout = nn.Dropout(dropout)
+
     def forward(self, input_ids):
 
         x = self.embedding(input_ids)
 
         x = self.position(x)
+
+        x = self.embedding_dropout(x)
 
         x = self.encoder(x)
 

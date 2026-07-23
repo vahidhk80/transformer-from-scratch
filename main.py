@@ -25,29 +25,18 @@ from src.checkpoint import (
     load_last_checkpoint,
 )
 
-from src.config import (
-    VOCAB_SIZE,
-    MAX_LEN,
-    NUM_CLASSES,
-    D_MODEL,
-    NUM_HEADS,
-    D_FF,
-    NUM_LAYERS,
-    BATCH_SIZE,
-    LEARNING_RATE,
-    NUM_EPOCHS,
-    EARLY_STOPPING_PATIENCE,
-)
-
 from src.paths import (
     BEST_MODEL_FILE,
     LAST_CHECKPOINT_FILE,
     HISTORY_FILE,
 )
+from src.arguments import parse_arguments
 
+from src.config import NUM_CLASSES
 
 def main():
-    
+    args = parse_arguments()
+
     try:
         context = initialize_distributed()
         device = context.device
@@ -58,24 +47,25 @@ def main():
                 print(f"Using {context.world_size} distributed processes.")
 
         train_loader, test_loader, vocab, train_sampler = get_dataloaders(
-            batch_size=BATCH_SIZE,
-            max_len=MAX_LEN,
-            max_vocab_size=VOCAB_SIZE,
+            batch_size=args.batch_size,
+            max_len=args.max_len,
+            max_vocab_size=args.vocab_size,
             context=context,
         )
 
         model = TransformerClassifier(
             vocab_size=len(vocab),
-            d_model=D_MODEL,
-            num_heads=NUM_HEADS,
-            d_ff=D_FF,
-            num_layers=NUM_LAYERS,
+            d_model=args.d_model,
+            num_heads=args.num_heads,
+            d_ff=args.d_ff,
+            num_layers=args.num_layers,
             num_classes=NUM_CLASSES,
-            max_len=MAX_LEN
+            max_len=args.max_len,
+            dropout=args.dropout,
         ).to(device)
 
         criterion = nn.CrossEntropyLoss()
-        optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE)
+        optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate)
 
         training_state = load_last_checkpoint(
             model=model,
@@ -87,7 +77,7 @@ def main():
         if training_state is None:
             training_state = TrainingState(
                 early_stopping=EarlyStopping(
-                    patience=EARLY_STOPPING_PATIENCE,
+                    patience=args.early_stopping_patience,
                 )
             )
             if context.is_main_process:
@@ -101,7 +91,7 @@ def main():
         
         elif (
             training_state.stop_reason == StopReason.MAX_EPOCHS
-            and training_state.epoch >= NUM_EPOCHS
+            and training_state.epoch >= args.num_epochs
         ):
             if context.is_main_process:
                 print(f"Training has already completed {training_state.epoch} epochs.")
@@ -117,11 +107,11 @@ def main():
         else:
             model_for_checkpoint = model
     
-        for epoch in range(training_state.epoch, NUM_EPOCHS):
+        for epoch in range(training_state.epoch, args.num_epochs):
 
             if context.is_main_process:
                 print(
-                    f"\nEpoch {epoch + 1}/{NUM_EPOCHS}",
+                    f"\nEpoch {epoch + 1}/{args.num_epochs}",
                     flush=True,
                     )
 
