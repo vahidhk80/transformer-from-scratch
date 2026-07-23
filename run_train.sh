@@ -24,9 +24,9 @@ if [ "$GPU_COUNT" -gt 1 ]; then
     torchrun \
         --standalone \
         --nproc_per_node="$GPU_COUNT" \
-        main.py "@"
+        main.py "$@"
 else
-    python main.py "@"
+    python main.py "$@"
 fi
 
 echo "Creating training artifact archive..."
