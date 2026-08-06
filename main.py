@@ -23,12 +23,14 @@ from src.checkpoint import (
     save_best_model, 
     save_last_checkpoint, 
     load_last_checkpoint,
+    save_experiment_config,
 )
 
 from src.paths import (
     BEST_MODEL_FILE,
     LAST_CHECKPOINT_FILE,
     HISTORY_FILE,
+    HYPERPARAMETERS_FILE,
 )
 from src.arguments import parse_arguments
 
@@ -41,6 +43,10 @@ def main():
         context = initialize_distributed()
         device = context.device
         if context.is_main_process:
+            save_experiment_config(
+                args,
+                HYPERPARAMETERS_FILE,
+            )
             print(f"Using device: {device}")
 
             if context.is_distributed:

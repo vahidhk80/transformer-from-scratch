@@ -14,7 +14,8 @@ for i in range(torch.cuda.device_count()):
 
 set -e
 
-cd "$(dirname "$0")"
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$PROJECT_DIR"
 
 GPU_COUNT=$(python -c "import torch; print(torch.cuda.device_count())")
 
@@ -31,12 +32,23 @@ fi
 
 echo "Creating training artifact archive..."
 
-if tar -czf /kaggle/working/training_artifacts.tar.gz \
-    checkpoints \
-    outputs
-then
-    echo "Training artifacts archived successfully."
+ARTIFACT_ITEMS=()
+
+if [ -d "$PROJECT_DIR/checkpoints" ]; then
+    ARTIFACT_ITEMS+=("checkpoints")
+fi
+
+if [ -d "$PROJECT_DIR/outputs" ]; then
+    ARTIFACT_ITEMS+=("outputs")
+fi
+
+if [ ${#ARTIFACT_ITEMS[@]} -gt 0 ]; then
+    tar -czf "$PROJECT_DIR/training_artifacts.tar.gz" \
+        -C "$PROJECT_DIR" \
+        "${ARTIFACT_ITEMS[@]}"
+
+    echo "Training artifact archive created:"
+    echo "$PROJECT_DIR/training_artifacts.tar.gz"
 else
-    echo "Failed to create training artifacts archive."
-    exit 1
+    echo "No checkpoint or output directories were found."
 fi

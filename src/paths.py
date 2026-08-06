@@ -5,10 +5,7 @@ import os
 # Project Root
 # ==========================================================
 
-if os.path.exists("/kaggle/working"):
-    PROJECT_ROOT = Path("kaggle/working")
-else:
-    PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # ==========================================================
 # Data
@@ -31,7 +28,6 @@ CHECKPOINTS_DIR = PROJECT_ROOT / "checkpoints"
 BEST_MODEL_FILE = CHECKPOINTS_DIR / "best_model.pth"
 LAST_CHECKPOINT_FILE = CHECKPOINTS_DIR / "last_checkpoint.pth"
 
-
 # ==========================================================
 # Outputs
 # ==========================================================
@@ -41,3 +37,5 @@ OUTPUTS_DIR = PROJECT_ROOT / "outputs"
 HISTORY_FILE = OUTPUTS_DIR / "history.csv"
 LOSS_PLOT_FILE = OUTPUTS_DIR / "loss_curve.png"
 ACCURACY_PLOT_FILE = OUTPUTS_DIR / "accuracy_curve.png"
+
+HYPERPARAMETERS_FILE = OUTPUTS_DIR / "hyperparameters.json"

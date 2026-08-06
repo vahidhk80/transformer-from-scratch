@@ -1,6 +1,7 @@
 import torch
 from src.training_state import TrainingState
 from pathlib import Path
+import json
 
 def save_best_model(
         model: torch.nn.Module, 
@@ -53,3 +54,22 @@ def load_last_checkpoint(
         print("Starting training from scratch.")
 
         return None
+
+def save_experiment_config(
+        args,
+        output_file,
+):
+    output_file.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+    with output_file.open(
+        "w",
+        encoding="utf-8",
+
+    ) as file:
+        json.dump(
+            vars(args),
+            file,
+            indent=4,
+        )
